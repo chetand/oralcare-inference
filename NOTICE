@@ -1,0 +1,45 @@
+oralcare-inference
+Copyright (C) 2026 Colaba Direct Health
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 (see LICENSE). It is distributed WITHOUT ANY
+WARRANTY. This service is used by the Teeth Photos experiment of Colaba Direct
+Health. It is not software for diagnosis.
+
+Corresponding source
+--------------------
+Repository: https://github.com/chetand/oralcare-inference
+Source zip of each deployed version:
+  https://assets.colaba.health/oralcare-inference/source/oralcare-inference-<version>-<weightsMD5>.zip
+The README names the deployed version and the weights MD5.
+
+Area-check model
+----------------
+AlphaDent (YOLOv8x, 4-class weights v1.0; dataset by Roman Solovyev, AlphaChip,
+CC BY 4.0; code Apache-2.0) run with Ultralytics (AGPL-3.0).
+
+  Weights file:        yolov8x_AlphaDent_4_classes_960px.pt (release v1.0)
+  Weights MD5:         aa62bd20dba8aa8818d0a666e77d7b25
+  Weights source:      https://github.com/ZFTurbo/AlphaDent/releases/tag/v1.0
+  Code repository:     https://github.com/ZFTurbo/AlphaDent (Apache-2.0)
+  Dataset:             AlphaDent, https://zenodo.org/records/16582489 (CC BY 4.0)
+  Ultralytics version: 8.4.225 (AGPL-3.0), https://github.com/ultralytics/ultralytics
+
+No licence is stated for the AlphaDent weights themselves. They are not
+described here as CC BY or Apache-2.0. They are used for server-side inference,
+with attribution, as approved by Colaba Direct Health's legal review. The
+weights are not included in this repository or in the source zip; the image
+build downloads them from the source above and checks the MD5.
+
+Other components
+----------------
+Installed at image build time, not included in this repository:
+  PyTorch 2.14.1 (CPU build), torchvision 0.29.2     BSD-3-Clause
+  OpenCV (opencv-python-headless 5.1.0.95)           Apache-2.0
+  NumPy                                              BSD-3-Clause
+  Pillow                                             MIT-CMU (HPND)
+  FastAPI, Starlette, Pydantic, Uvicorn              MIT / BSD-3-Clause
+  python-multipart                                   Apache-2.0
+  Python 3.13.16                                     PSF License
+The full list with exact versions is in requirements.txt and the Dockerfile.

@@ -1,0 +1,40 @@
+# Model weights are downloaded at image build time and never committed.
+*.pt
+*.pth
+*.onnx
+*.safetensors
+weights/
+
+# Secrets and keys never live in this repository.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*-key.json
+service-account*.json
+credentials*.json
+
+# Build outputs
+dist/
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Test images and measurement output
+test-reports/
+cold-start-*.csv
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+# Only the service code, requirements and licence files go into the image.
+# Weights are downloaded and MD5-checked inside the Dockerfile, never copied from here.
+*
+!app/
+!docker/
+!requirements.txt
+!LICENSE
+!NOTICE
+!README.md
+**/__pycache__
+**/*.pt
