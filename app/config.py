@@ -29,6 +29,14 @@ IOU = 0.6
 CONF_FLOOR = 0.001
 MAX_DET = 300  # Ultralytics default, as in the trial.
 
+# Letterbox: every photo is padded to a 960 x 960 square (Ultralytics
+# rect=False), in full precision (FP32). The trial batched photos of mixed
+# shapes, which Ultralytics pads to a square, so threshold v1 was calibrated on
+# square-padded scores. Ultralytics' predict default (rect=True, minimal
+# padding to 960 x 640) differs from the trial by up to 0.18 on low scores.
+RECT = False
+PADDING = "square"
+
 # The scored class, looked up by name (never by index).
 SCORED_CLASS = "Caries"
 EXPECTED_CLASSES = ("Abrasion", "Filling", "Crown", "Caries")

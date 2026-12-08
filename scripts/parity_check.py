@@ -9,8 +9,12 @@ in <image_dir>. Prints each photo, the largest absolute difference, and any
 photo whose flag at v1 (0.6245) differs. Exit code 1 if the tolerance is
 exceeded or a flag differs.
 
-The trial ran on GPU (torch 2.14.1+cu130); the service runs on CPU
-(torch 2.14.1+cpu), so small differences are expected.
+It scores through the service's own model wrapper, so it uses the service's
+settings: image size 960, NMS 0.6, confidence floor 0.001, square 960 x 960
+padding (rect=False), full precision. The trial ran in half precision on GPU
+(torch 2.14.1+cu130) with photos batched in mixed shapes, which Ultralytics
+also pads to squares; the service runs FP32 on CPU (torch 2.14.1+cpu). On the
+six AlphaDent parity photos the largest difference was 0.0027 (FP16 vs FP32).
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ def main() -> int:
 
     v1 = thresholds.resolve("v1")
     model = AlphaDentModel(config.weights_path())
-    print(f"runtime: {model.runtime}")
+    print(f"runtime: {model.runtime}; padding: {config.PADDING} (rect={config.RECT}); precision: fp32")
     worst = 0.0
     flag_diffs = []
     n = 0

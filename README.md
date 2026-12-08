@@ -14,7 +14,7 @@ and `NOTICE`). Not software for diagnosis.
 | Model | AlphaDent YOLOv8x-seg, 4-class weights v1.0, `yolov8x_AlphaDent_4_classes_960px.pt` |
 | Weights MD5 | **`aa62bd20dba8aa8818d0a666e77d7b25`** |
 | Runtime | Ultralytics 8.4.225, torch 2.14.1+cpu, Python 3.13.16 |
-| Inference settings | image size 960, NMS IoU 0.6, confidence floor 0.001 (as in the OC-3 trial) |
+| Inference settings | image size 960, NMS IoU 0.6, confidence floor 0.001, **square 960×960 padding** (Ultralytics `rect=False`), full precision (FP32) |
 | Threshold versions | `v1` = 0.6245 |
 | Source zip | `https://assets.colaba.health/oralcare-inference/source/oralcare-inference-1.0.0-aa62bd20dba8aa8818d0a666e77d7b25.zip` |
 
@@ -30,6 +30,17 @@ free number. **A new threshold version needs a new service release: add it to
 `app/thresholds.py`, bump `SERVICE_VERSION` in `app/config.py`, update the table
 above, tag, build, publish a new source zip and deploy.** Only then can
 colaba.health's /admin offer that version. An unknown version returns 422.
+
+**Threshold v1 was calibrated with square padding.** The OC-3 trial batched
+photos of mixed shapes, and Ultralytics pads such a batch to 960×960 squares,
+so the trial's scores (and v1 = 0.6245, set from them) are square-padded
+scores. The service therefore pads every photo to a 960×960 square
+(`rect=False`). Ultralytics' default for a single photo (`rect=True`, minimal
+padding to 960×640) gave scores up to 0.18 away from the trial's. With square
+padding, the six AlphaDent parity photos are within 0.0027 of the trial's
+scores and no flag differs; the remaining difference is precision (the trial
+ran FP16 on GPU, the service runs FP32 on CPU). A change of padding, image size
+or precision changes scores and needs a new threshold calibration.
 
 ## API
 
@@ -69,7 +80,8 @@ the service URL as the audience. The service itself holds no secret.
     "weights_version": "v1.0",
     "weights_md5": "aa62bd20dba8aa8818d0a666e77d7b25",
     "runtime": "ultralytics 8.4.225; torch 2.14.1+cpu; python 3.13.16",
-    "imgsz": 960, "iou": 0.6, "conf_floor": 0.001
+    "imgsz": 960, "iou": 0.6, "conf_floor": 0.001,
+    "padding": "square", "precision": "fp32"
   },
   "threshold": {"version": "v1", "value": 0.6245},
   "settings_version": "<as passed>",
@@ -152,9 +164,11 @@ OC_SAMPLE_DIR=/path/to/photos \
 ```
 
 The real-model tests check that the in-memory decode gives the same score as
-Ultralytics reading the file (the trial's path), that the score does not depend
-on the confidence floor, an end-to-end request, and the service's peak memory
-for two worst-case photos (just under 40 MP each) in a fresh process.
+Ultralytics reading the file with square padding (the trial's path), that the
+service runs square padding in FP32, that a photo scores the same alone and in
+a batch of mixed shapes (how the trial ran), that the score does not depend on
+the confidence floor, an end-to-end request, and the service's peak memory for
+two worst-case photos (just under 40 MP each) in a fresh process.
 
 Parity with the trial: `scripts/parity_check.py <trial_scores.csv> <image_dir>`
 compares the service's scores with the trial's per-photo scores.

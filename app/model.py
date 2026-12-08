@@ -114,6 +114,8 @@ class AlphaDentModel:
                 iou=config.IOU,
                 conf=conf,
                 max_det=config.MAX_DET,
+                rect=config.RECT,  # square 960 x 960 padding, as in the trial
+                # Full precision: Ultralytics runs .pt models in FP32 on CPU.
                 device="cpu",
                 verbose=False,
             )[0]

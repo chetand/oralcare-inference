@@ -87,20 +87,64 @@ def test_torch_threads_setting_survives_predict(monkeypatch):
 
 def test_service_decode_matches_ultralytics_file_path(model, samples):
     """Our in-memory decode gives the same score as Ultralytics reading the
-    file itself, which is how the OC-3 trial scored photos."""
+    file itself with square padding, which is how the OC-3 trial scored photos."""
     for path in samples:
         with open(path, "rb") as f:
             photo = decode_photo("upper", f.read())
         ours = caries_max(model.predict(photo.bgr), model.class_names)
         r = model._yolo.predict(
             path, imgsz=config.IMGSZ, iou=config.IOU, conf=config.CONF_FLOOR,
-            max_det=config.MAX_DET, device="cpu", verbose=False,
+            max_det=config.MAX_DET, rect=False, device="cpu", verbose=False,
         )[0]
         names = {int(k): v for k, v in r.names.items()}
         idx = [i for i, n in names.items() if n == "Caries"][0]
         m = r.boxes.cls.cpu().numpy() == idx
         theirs = float(r.boxes.conf.cpu().numpy()[m].max()) if m.any() else 0.0
         assert ours == pytest.approx(theirs, abs=1e-6), path
+
+
+def test_square_padding_in_fp32(model, samples):
+    """The service pads to a 960 x 960 square and runs in full precision."""
+    import torch
+
+    with open(samples[0], "rb") as f:
+        model.predict(decode_photo("upper", f.read()).bgr)
+    predictor = model._yolo.predictor
+    assert config.RECT is False and predictor.args.rect is False
+    assert not predictor.model.backend.fp16
+    assert next(predictor.model.backend.model.parameters()).dtype == torch.float32
+    # Ultralytics' letterbox for one non-square photo under the service settings
+    from ultralytics.data.augment import LetterBox
+
+    lb = LetterBox(config.IMGSZ, auto=False, stride=predictor.model.stride)
+    assert lb(image=np.zeros((3456, 5184, 3), np.uint8)).shape[:2] == (960, 960)
+    assert predictor.pre_transform([np.zeros((3456, 5184, 3), np.uint8)])[0].shape[:2] == (960, 960)
+
+
+def test_same_score_alone_and_in_mixed_batch(model, samples):
+    """A photo scores the same alone (the service) as in a batch of photos of
+    mixed shapes (how the trial ran: Ultralytics pads such a batch to squares)."""
+    photos = []
+    for path in samples:
+        with open(path, "rb") as f:
+            photos.append(decode_photo("upper", f.read()).bgr)
+    # guarantee mixed shapes: add a portrait crop of the first photo
+    h, w = photos[0].shape[:2]
+    photos.append(np.ascontiguousarray(photos[0][:, : w // 2]))
+    assert len({p.shape for p in photos}) > 1
+
+    alone = [caries_max(model.predict(p), model.class_names) for p in photos]
+    results = model._yolo.predict(
+        photos, batch=len(photos), imgsz=config.IMGSZ, iou=config.IOU, conf=config.CONF_FLOOR,
+        max_det=config.MAX_DET, rect=True, device="cpu", verbose=False,
+    )
+    batched = []
+    for r in results:
+        idx = [i for i, n in r.names.items() if n == "Caries"][0]
+        m = r.boxes.cls.cpu().numpy() == idx
+        batched.append(float(r.boxes.conf.cpu().numpy()[m].max()) if m.any() else 0.0)
+    # rect=True is Ultralytics' predict default; a mixed batch is still squared.
+    assert batched == pytest.approx(alone, abs=1e-6)
 
 
 def test_score_does_not_depend_on_confidence_floor(model, samples):

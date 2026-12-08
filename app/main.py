@@ -45,6 +45,8 @@ def model_block(detector: Detector) -> dict[str, Any]:
         "imgsz": config.IMGSZ,
         "iou": config.IOU,
         "conf_floor": config.CONF_FLOOR,
+        "padding": config.PADDING,
+        "precision": "fp32",
     }
 
 

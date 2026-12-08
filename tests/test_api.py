@@ -39,6 +39,8 @@ def test_analyze_full_response_contract(client):
         "imgsz": 960,
         "iou": 0.6,
         "conf_floor": 0.001,
+        "padding": "square",
+        "precision": "fp32",
     }
     assert b["threshold"] == {"version": "v1", "value": 0.6245}
     assert b["settings_version"] == "s-42"
