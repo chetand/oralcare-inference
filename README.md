@@ -248,12 +248,14 @@ max instances 2, 4 vCPU, 4 GiB, **`--concurrency 1`** (at about 5 s per photo on
 time and add memory; there is no measurement for more, so keep 1), timeout
 120 s, CPU boost on, CPU only during requests (`--cpu-throttling`), gen2.
 Measured peak memory is about 1.6 GiB for two worst-case photos; photos are
-processed one at a time, so three photos keep the same peak. The caller (OC-13)
-must allow at least 60 s for a three-photo call: warm inference is about 15 s
-(about 5 s per photo), and cold start adds the model load.
+processed one at a time, so three are expected to keep the same peak (not
+measured for three). The caller (OC-13) must allow at least 60 s for a
+three-photo call: warm inference is about 15 s (three times the per-photo
+time; measured with the cold-start script), and cold start adds the model load.
 
-Cold start: `scripts/measure-cold-start.sh <upper.jpg> <lower.jpg>` times 5 cold
-and 5 warm two-photo requests per cold run and prints median and maximum.
+Cold start: `scripts/measure-cold-start.sh <front.jpg> <upper.jpg> <lower.jpg>`
+times 5 cold and 5 warm three-photo requests per cold run and prints median and
+maximum.
 
 ## Licence
 

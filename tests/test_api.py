@@ -134,6 +134,25 @@ def test_all_photos_undecodable_fails_the_whole_call(client):
     assert r.json()["error"] == "undecodable_image"
 
 
+def test_error_photo_does_not_clear_a_result(client_factory):
+    """A per-photo error must not turn a scored not-flagged call into a clear
+    negative result; OC-13 relies on this (README: an error makes the response
+    not a clear result even when flagged is false)."""
+    from app.scoring import Detections
+
+    c = client_factory(FakeDetector(Detections.empty()))
+    r = post(
+        c,
+        front=make_image_bytes(),
+        upper=make_image_bytes()[:30],
+        lower=make_image_bytes(seed=8),
+    )
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["flagged"] is False
+    assert b["photos"]["upper"] == {"error": "undecodable_image"}
+
+
 def test_not_flagged_when_no_caries_above_threshold(client_factory):
     from app.scoring import Detections
 

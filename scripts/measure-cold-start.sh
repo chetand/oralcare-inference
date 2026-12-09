@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measure cold-start and warm latency of the deployed service, end to end.
 #
-#   scripts/measure-cold-start.sh <upper.jpg> <lower.jpg> [cold_runs=5] [warm_runs=5] [mode=revision]
+#   scripts/measure-cold-start.sh <front.jpg> <upper.jpg> <lower.jpg> [cold_runs=5] [warm_runs=5] [mode=revision]
 #
 # mode=revision  each cold run first forces a fresh revision with no running
 #                instance (an env-var bump), so the next request is a cold start.
@@ -15,8 +15,8 @@
 # (for example public dataset images), never a participant's photo.
 set -euo pipefail
 
-UPPER="${1:?upper photo}"; LOWER="${2:?lower photo}"
-COLD="${3:-5}"; WARM="${4:-5}"; MODE="${5:-revision}"
+FRONT="${1:?front photo}"; UPPER="${2:?upper photo}"; LOWER="${3:?lower photo}"
+COLD="${4:-5}"; WARM="${5:-5}"; MODE="${6:-revision}"
 PROJECT="${PROJECT:-colaba-health-oralcare-infer01}"
 REGION="asia-south1"; SERVICE="oralcare-inference"
 pick_python() {
@@ -39,7 +39,7 @@ call() {  # prints http_code,total_s,server_total_ms
   body="$(mktemp)"
   read -r code t < <(curl -s -o "$body" -w '%{http_code} %{time_total}\n' \
     -H "Authorization: Bearer ${token}" \
-    -F "upper=@${UPPER};type=image/jpeg" -F "lower=@${LOWER};type=image/jpeg" \
+    -F "front=@${FRONT};type=image/jpeg" -F "upper=@${UPPER};type=image/jpeg" -F "lower=@${LOWER};type=image/jpeg" \
     -F threshold_version=v1 -F settings_version=cold-start-probe -F request_id="probe-$RANDOM" \
     "${URL}/v1/analyze")
   local server_ms
