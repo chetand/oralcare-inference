@@ -39,12 +39,13 @@ def assert_clean(captured: bytes, data: bytes) -> None:
 
 def run_requests(client, data: bytes) -> None:
     form = {"threshold_version": "v1", "settings_version": "s1", "request_id": "r1"}
-    ok = client.post("/v1/analyze", data=form, files={"upper": (FILENAME, data, "image/jpeg")})
+    three = {v: (FILENAME, data, "image/jpeg") for v in ("front", "upper", "lower")}
+    ok = client.post("/v1/analyze", data=form, files=three)
     assert ok.status_code == 200
     bad = client.post(
         "/v1/analyze",
         data=form,
-        files={"upper": (FILENAME, data, "image/jpeg"), "front": (FILENAME, data, "image/jpeg")},
+        files={"upper": (FILENAME, data, "image/jpeg"), "left": (FILENAME, data, "image/jpeg")},
     )
     assert bad.status_code == 400
     bad_thr = client.post(
@@ -55,6 +56,16 @@ def run_requests(client, data: bytes) -> None:
     assert bad_thr.status_code == 422
     corrupt = data[: len(data) // 3]
     client.post("/v1/analyze", data=form, files={"lower": (FILENAME, corrupt, "image/jpeg")})
+    mixed = client.post(
+        "/v1/analyze",
+        data=form,
+        files={
+            "front": (FILENAME, data, "image/jpeg"),
+            "upper": (FILENAME, data, "image/jpeg"),
+            "lower": (FILENAME, corrupt, "image/jpeg"),
+        },
+    )
+    assert mixed.status_code == 200  # per-photo error, others scored
 
 
 def test_no_image_in_logs_fake_model(client_factory, capfd, caplog):

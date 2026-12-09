@@ -2,7 +2,7 @@
 
 OralCare Teeth Photos inference service: the server-side decay finding for the
 Colaba Direct Health Teeth Photos experiment. It runs the AlphaDent model on the
-upper and lower teeth photos and returns a score, the marked areas as
+front, upper and lower teeth photos and returns a score, the marked areas as
 coordinates, and the versions used. It stores nothing. AGPL-3.0 (see `LICENSE`
 and `NOTICE`). Not software for diagnosis.
 
@@ -10,13 +10,13 @@ and `NOTICE`). Not software for diagnosis.
 
 | | |
 |---|---|
-| Service version | **1.0.0** (git tag `v1.0.0`) |
+| Service version | **1.1.0** (git tag `v1.1.0`) |
 | Model | AlphaDent YOLOv8x-seg, 4-class weights v1.0, `yolov8x_AlphaDent_4_classes_960px.pt` |
 | Weights MD5 | **`aa62bd20dba8aa8818d0a666e77d7b25`** |
 | Runtime | Ultralytics 8.4.225, torch 2.14.1+cpu, Python 3.13.16 |
 | Inference settings | image size 960, NMS IoU 0.6, confidence floor 0.001, **square 960×960 padding** (Ultralytics `rect=False`), full precision (FP32) |
 | Threshold versions | `v1` = 0.6245 |
-| Source zip | `https://assets.colaba.health/oralcare-inference/source/oralcare-inference-1.0.0-aa62bd20dba8aa8818d0a666e77d7b25.zip` |
+| Source zip | `https://assets.colaba.health/oralcare-inference/source/oralcare-inference-1.1.0-aa62bd20dba8aa8818d0a666e77d7b25.zip` |
 
 The Attributions page links this repository and the source zip of the deployed
 version. Update this table in the same commit that changes the version.
@@ -53,17 +53,21 @@ the service URL as the audience. The service itself holds no secret.
 
 | field | required | notes |
 |---|---|---|
-| `upper` | one of `upper`/`lower` | JPEG or PNG (identified by content, not by declared type), at most 8 MiB and 40 megapixels |
-| `lower` | one of `upper`/`lower` | same |
+| `front` | one to three of `front`/`upper`/`lower` | JPEG or PNG (identified by content, not by declared type), at most 8 MiB and 40 megapixels |
+| `upper` | one to three of `front`/`upper`/`lower` | same |
+| `lower` | one to three of `front`/`upper`/`lower` | same |
 | `threshold_version` | yes | an approved version, e.g. `v1`. Unknown → 422 |
 | `settings_version` | yes | the /admin settings version the Worker read for this call (D54). Echoed back unchanged |
 | `request_id` | no | echoed back and logged for correlation. Generated if absent |
 
-- Send both photos when both passed the phone's checks. Send one when only one
-  can be checked; the other comes back as `null` (the partial-scan case).
-- Any other field (for example a `front` or `left` photo) → 400
-  `unexpected_field`. Only upper and lower photos can be sent (D17).
-- Text fields: at most 128 printable characters. Whole request at most 17 MiB.
+- Send one, two or three of front, upper and lower; any subset is accepted. A
+  photo not sent comes back as `null` (the partial-scan case).
+- Any other field (for example a `left` or `right` photo) → 400
+  `unexpected_field`. Only the front, upper and lower photos can be sent
+  (D94, D98); the left and right views are dormant and must never be sent.
+- Text fields: at most 128 printable characters. Whole request at most 25 MiB
+  (three photos plus form overhead; enforced by the service, under Cloud Run's
+  32 MB request limit).
 - **EXIF orientation** is applied on the server, then all metadata is dropped.
   Coordinates are relative to the upright image, and `width`/`height` in the
   response are the upright size. An upright photo with no orientation tag is
@@ -74,7 +78,7 @@ the service URL as the audience. The service itself holds no secret.
 ```json
 {
   "request_id": "…",
-  "service_version": "1.0.0",
+  "service_version": "1.1.0",
   "model": {
     "name": "AlphaDent YOLOv8x-seg 4-class",
     "weights_version": "v1.0",
@@ -86,6 +90,13 @@ the service URL as the audience. The service itself holds no secret.
   "threshold": {"version": "v1", "value": 0.6245},
   "settings_version": "<as passed>",
   "photos": {
+    "front": {
+      "width": 3024, "height": 4032,
+      "score": 0.44,
+      "class_confidences": {"Abrasion": 0.10, "Filling": 0.44, "Crown": 0.0, "Caries": 0.44},
+      "flagged": false,
+      "marked_areas": {"count": 0, "boxes": []}
+    },
     "upper": {
       "width": 3024, "height": 4032,
       "score": 0.71,
@@ -106,7 +117,20 @@ the service URL as the audience. The service itself holds no secret.
 - `score`: the highest Caries confidence in the photo, or 0.0 if there is no
   Caries detection. It does not depend on the confidence floor (tested).
 - `flagged`: `score >= threshold.value`. The top-level `flagged` is true if any
-  photo sent is flagged.
+  **scored** photo is flagged.
+- A photo that passed the type and size checks but could not be decoded comes
+  back as `{"error": "undecodable_image"}` and nothing else in that object;
+  the other photos score normally (D94). If **no** sent photo could be decoded,
+  the whole call fails with 422 `undecodable_image`. A 200 therefore always
+  means at least one photo was scored.
+- A response in which any photo carries an error is **not a clear result** even
+  when `flagged` is false: an unscored view was not checked. The caller
+  (OC-13) must treat such a response accordingly.
+- **Front photos are scored with the same rule and the same threshold v1 =
+  0.6245 as upper and lower photos** (D94); there is no front-specific
+  threshold. Known accuracy facts (from the OC-3 trial, not hidden): healthy
+  front photos were flagged 12.1% of the time (about 5% on upper and lower),
+  and **front sensitivity was never measured**.
 - `class_confidences`: the highest confidence for each of the four classes, or
   0.0 if absent (D26).
 - `marked_areas`: one box per Caries detection whose confidence is at or above
@@ -120,9 +144,9 @@ the service URL as the audience. The service itself holds no secret.
 | status | code |
 |---|---|
 | 400 | `missing_photo`, `missing_field`, `unexpected_field`, `duplicate_field`, `invalid_field`, `malformed_form` |
-| 413 | `too_large` (photo over 8 MiB or 40 MP, request over 17 MiB) |
+| 413 | `too_large` (photo over 8 MiB or 40 MP, request over 25 MiB) |
 | 415 | `unsupported_type` (not multipart, or a photo that is not JPEG/PNG) |
-| 422 | `unknown_threshold_version`, `undecodable_image` |
+| 422 | `unknown_threshold_version`, `undecodable_image` (per-photo in the 200 body when at least one photo scored; whole-call when no sent photo could be decoded) |
 | 500 | `internal_error` |
 | 503 | `model_not_ready` |
 
@@ -219,12 +243,19 @@ R2_BUCKET_NAME=<public assets bucket> scripts/release.sh 1.0.0
 3. `gcloud run deploy` deploys with the settings below.
 
 Cloud Run settings: asia-south1, `--no-allow-unauthenticated`, min instances 0,
-max instances 2, 4 vCPU, 4 GiB, concurrency 1, timeout 120 s, CPU boost on,
-CPU only during requests (`--cpu-throttling`), gen2. Measured peak memory is
-about 1.6 GiB for two worst-case photos.
+max instances 2, 4 vCPU, 4 GiB, **`--concurrency 1`** (at about 5 s per photo on
+4 vCPU, two requests at once on one instance would roughly double each one's
+time and add memory; there is no measurement for more, so keep 1), timeout
+120 s, CPU boost on, CPU only during requests (`--cpu-throttling`), gen2.
+Measured peak memory is about 1.6 GiB for two worst-case photos; photos are
+processed one at a time, so three are expected to keep the same peak (not
+measured for three). The caller (OC-13) must allow at least 60 s for a
+three-photo call: warm inference is about 15 s (three times the per-photo
+time; measured with the cold-start script), and cold start adds the model load.
 
-Cold start: `scripts/measure-cold-start.sh <upper.jpg> <lower.jpg>` times 5 cold
-and 5 warm two-photo requests per cold run and prints median and maximum.
+Cold start: `scripts/measure-cold-start.sh <front.jpg> <upper.jpg> <lower.jpg>`
+times 5 cold and 5 warm three-photo requests per cold run and prints median and
+maximum.
 
 ## Licence
 

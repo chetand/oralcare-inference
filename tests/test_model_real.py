@@ -121,6 +121,54 @@ def test_square_padding_in_fp32(model, samples):
     assert predictor.pre_transform([np.zeros((3456, 5184, 3), np.uint8)])[0].shape[:2] == (960, 960)
 
 
+def test_box_fractions_are_of_the_upright_original_image(model, samples):
+    """D110/D111: the app stores, draws and exports these boxes, so the
+    fractions must be of the upright original image (the echoed width/height),
+    NOT of the padded 960x960 square the model actually sees."""
+    threshold = 0.6245
+    found = 0
+    for path in samples:
+        with open(path, "rb") as f:
+            photo = decode_photo("front", f.read())
+        if photo.width == photo.height:
+            continue  # the test needs a non-square photo
+        r = model._yolo.predict(
+            photo.bgr, imgsz=config.IMGSZ, iou=config.IOU, conf=config.CONF_FLOOR,
+            max_det=config.MAX_DET, rect=False, device="cpu", verbose=False,
+        )[0]
+        names = {int(k): v for k, v in r.names.items()}
+        idx = [i for i, n in names.items() if n == "Caries"][0]
+        conf = r.boxes.conf.cpu().numpy()
+        keep = (r.boxes.cls.cpu().numpy() == idx) & (conf >= threshold)
+        if not keep.any():
+            continue
+        # Ultralytics' own xyxy, in original-image (upright) pixels
+        ref = r.boxes.xyxy.cpu().numpy()[keep]
+        ours = score_photo(
+            model.predict(photo.bgr), model.class_names, threshold, photo.width, photo.height
+        )
+        assert (ours["width"], ours["height"]) == (photo.width, photo.height), path
+        assert ours["marked_areas"]["count"] == len(ref), path
+        for box in ours["marked_areas"]["boxes"]:
+            assert 0.0 <= box["x1"] < box["x2"] <= 1.0, (path, box)
+            assert 0.0 <= box["y1"] < box["y2"] <= 1.0, (path, box)
+            px = (
+                box["x1"] * photo.width,
+                box["y1"] * photo.height,
+                box["x2"] * photo.width,
+                box["y2"] * photo.height,
+            )
+            assert any(
+                abs(px[0] - t[0]) <= 1
+                and abs(px[1] - t[1]) <= 1
+                and abs(px[2] - t[2]) <= 1
+                and abs(px[3] - t[3]) <= 1
+                for t in ref
+            ), (path, px, ref.tolist())
+        found += 1
+    assert found >= 1, "no non-square sample produced a marked area to compare"
+
+
 def test_same_score_alone_and_in_mixed_batch(model, samples):
     """A photo scores the same alone (the service) as in a batch of photos of
     mixed shapes (how the trial ran: Ultralytics pads such a batch to squares)."""
