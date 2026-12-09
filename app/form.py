@@ -112,8 +112,10 @@ def parse_form(content_type: str | None, body: bytes) -> ParsedForm:
                 raise FormError(400, "invalid_field", f"{name} must be short printable text")
             form.text[name] = value
         else:
-            # Only upper and lower photos may be sent (D17): front and side
-            # views, and anything else, are refused. The field name is not
-            # echoed back or logged.
-            raise FormError(400, "unexpected_field", "only upper, lower and the listed text fields")
+            # Only the three scored views may be sent (D94, D98; D17 is
+            # superseded): left and right, and anything else, are refused.
+            # The field name is not echoed back or logged.
+            raise FormError(
+                400, "unexpected_field", "only front, upper, lower and the listed text fields"
+            )
     return form

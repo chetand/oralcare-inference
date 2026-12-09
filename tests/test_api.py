@@ -30,7 +30,10 @@ def test_analyze_full_response_contract(client):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["request_id"] == "req-1"
+    assert config.SERVICE_VERSION == "1.1.0"  # this amendment (three-photo contract)
     assert b["service_version"] == config.SERVICE_VERSION
+    assert set(b["photos"]) == {"front", "upper", "lower"}
+    assert b["photos"]["front"] is None
     assert b["model"] == {
         "name": "AlphaDent YOLOv8x-seg 4-class",
         "weights_version": "v1.0",
@@ -59,9 +62,76 @@ def test_one_photo_is_allowed_and_other_is_null(client):
     r = post(client, lower=make_image_bytes())
     assert r.status_code == 200, r.text
     b = r.json()
+    assert b["photos"]["front"] is None
     assert b["photos"]["upper"] is None
     assert b["photos"]["lower"]["flagged"] is True
     assert b["flagged"] is True
+
+
+SUBSETS = [
+    ("front",),
+    ("upper",),
+    ("lower",),
+    ("front", "upper"),
+    ("front", "lower"),
+    ("upper", "lower"),
+    ("front", "upper", "lower"),
+]
+
+
+@pytest.mark.parametrize("sent", SUBSETS)
+def test_any_subset_of_one_to_three_photos(client, sent):
+    r = post(client, **{name: make_image_bytes(64, 48, seed=2) for name in sent})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    for name in ("front", "upper", "lower"):
+        if name in sent:
+            assert set(b["photos"][name]) == {
+                "width",
+                "height",
+                "score",
+                "class_confidences",
+                "flagged",
+                "marked_areas",
+            }
+            assert b["photos"][name]["flagged"] is True
+        else:
+            assert b["photos"][name] is None
+    assert b["flagged"] is True
+
+
+def test_front_scores_same_alone_and_inside_a_three_photo_request(client):
+    front = make_image_bytes(64, 48, seed=3)
+    alone = post(client, front=front).json()["photos"]["front"]
+    r = post(client, front=front, upper=make_image_bytes(seed=4), lower=make_image_bytes(seed=5))
+    assert r.status_code == 200
+    assert r.json()["photos"]["front"] == alone
+
+
+def test_one_undecodable_photo_is_a_per_photo_error_others_score(client):
+    r = post(
+        client,
+        front=make_image_bytes(),
+        upper=make_image_bytes()[:30],
+        lower=make_image_bytes(seed=6),
+    )
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["photos"]["upper"] == {"error": "undecodable_image"}
+    assert b["photos"]["front"]["flagged"] is True
+    assert b["photos"]["lower"]["flagged"] is True
+    assert b["flagged"] is True  # from the scored photos
+
+
+def test_all_photos_undecodable_fails_the_whole_call(client):
+    r = post(
+        client,
+        front=make_image_bytes()[:30],
+        upper=make_image_bytes()[:30],
+        lower=make_image_bytes()[:30],
+    )
+    assert r.status_code == 422
+    assert r.json()["error"] == "undecodable_image"
 
 
 def test_not_flagged_when_no_caries_above_threshold(client_factory):
@@ -119,7 +189,7 @@ def test_unknown_threshold_version_is_422_and_model_not_called(client_factory, v
     assert det.calls == []
 
 
-@pytest.mark.parametrize("field", ["front", "left", "right", "image", "file"])
+@pytest.mark.parametrize("field", ["left", "right", "image", "file"])
 def test_other_photo_fields_refused(client_factory, field):
     det = FakeDetector()
     c = client_factory(det)
@@ -157,6 +227,37 @@ def test_request_over_cap_is_413(client, monkeypatch):
     assert r.status_code == 413
 
 
+def multipart_body(photo_parts):
+    boundary = "----testboundary"
+    body = b""
+    for name, data in photo_parts:
+        body += (
+            f'--{boundary}\r\ncontent-disposition: form-data; name="{name}"\r\n'
+            + "content-type: application/octet-stream\r\n\r\n"
+        ).encode() + data + b"\r\n"
+    body += f"--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def test_25mib_request_cap_at_its_edge(client):
+    """Three 8 MiB photos fit under the 25 MiB cap (the body reaches form
+    parsing, so it fails with missing_field, not too_large); one more MiB in
+    the third photo pushes the whole request over the cap: 413 too_large."""
+    eight = b"\xff\xd8\xff" + b"\x00" * (config.MAX_PHOTO_BYTES - 3)  # exactly 8 MiB
+    under, ctype = multipart_body([("front", eight), ("upper", eight), ("lower", eight)])
+    assert len(under) < config.MAX_REQUEST_BYTES
+    r = client.post("/v1/analyze", content=under, headers={"content-type": ctype})
+    assert r.status_code == 400
+    assert r.json()["error"] == "missing_field"  # the cap let the body through
+    over, ctype = multipart_body(
+        [("front", eight), ("upper", eight), ("lower", eight + b"\x00" * (1024 * 1024))]
+    )
+    assert len(over) > config.MAX_REQUEST_BYTES
+    r = client.post("/v1/analyze", content=over, headers={"content-type": ctype})
+    assert r.status_code == 413
+    assert r.json()["error"] == "too_large"
+
+
 def test_non_image_is_415(client):
     r = post(client, upper=b"%PDF-1.7 not an image")
     assert r.status_code == 415
@@ -191,6 +292,12 @@ def test_model_receives_upright_bgr(client_factory):
     c = client_factory(det)
     post(c, upper=make_image_bytes(64, 48, orientation=6))
     assert det.calls == [(64, 48, 3)]
+
+
+def test_echoed_size_is_the_upright_image_after_the_exif_turn(client):
+    # a 64x48 image stored with EXIF orientation 6 turns to 48x64 upright
+    b = post(client, front=make_image_bytes(64, 48, orientation=6)).json()
+    assert (b["photos"]["front"]["width"], b["photos"]["front"]["height"]) == (48, 64)
 
 
 def test_docs_endpoints_disabled(client):

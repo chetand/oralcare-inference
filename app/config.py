@@ -10,7 +10,7 @@ import os
 
 # Released service version. The README, the source-zip name and the git tag
 # (v<SERVICE_VERSION>) all carry this value.
-SERVICE_VERSION = "1.0.0"
+SERVICE_VERSION = "1.1.0"
 
 # AlphaDent model (ZFTurbo/AlphaDent release v1.0).
 MODEL_NAME = "AlphaDent YOLOv8x-seg 4-class"
@@ -44,10 +44,12 @@ EXPECTED_CLASSES = ("Abrasion", "Filling", "Crown", "Caries")
 # Request limits.
 MAX_PHOTO_BYTES = 8 * 1024 * 1024  # 8 MiB per photo
 MAX_PHOTO_PIXELS = 40_000_000  # 40 megapixels per photo
-MAX_REQUEST_BYTES = 17 * 1024 * 1024  # two photos plus form overhead
+MAX_REQUEST_BYTES = 25 * 1024 * 1024  # three photos plus form overhead
 MAX_TEXT_FIELD_CHARS = 128
 
-PHOTO_FIELDS = ("upper", "lower")
+# The three scored views (D94, D98). Left and right are dormant and must
+# never be sent: they are refused as unexpected_field, like anything else.
+PHOTO_FIELDS = ("front", "upper", "lower")
 TEXT_FIELDS = ("threshold_version", "settings_version", "request_id")
 
 

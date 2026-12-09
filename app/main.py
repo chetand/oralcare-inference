@@ -133,27 +133,47 @@ def create_app(detector_factory: Callable[[], Detector] = _default_detector) -> 
                 ) from None
 
             if not form.photos:
-                raise FormError(400, "missing_photo", "send upper, lower, or both")
+                raise FormError(400, "missing_photo", "send at least one of front, upper, lower")
 
-            t_dec = time.perf_counter()
-            decoded = {name: decode_photo(name, data) for name, data in form.photos.items()}
-            form.photos.clear()
-            decode_ms = round((time.perf_counter() - t_dec) * 1000)
-
-            t_inf = time.perf_counter()
+            # One photo at a time: bounded memory for three-photo requests.
+            # A photo that passed the type and size checks but cannot be decoded
+            # becomes a per-photo error object (D94): the other photos still
+            # score. Any other photo error fails the whole request. If no sent
+            # photo could be decoded, the call fails as a whole (422), so a 200
+            # always means at least one photo was scored.
             photos: dict[str, Any] = {}
+            scored = 0
+            decode_s = 0.0
+            inference_s = 0.0
             for name in config.PHOTO_FIELDS:
-                photo = decoded.pop(name, None)
-                if photo is None:
+                data = form.photos.pop(name, None)
+                if data is None:
                     photos[name] = None
                     continue
+                t = time.perf_counter()
+                try:
+                    photo = decode_photo(name, data)
+                except PhotoError as e:
+                    if e.code != "undecodable_image":
+                        raise
+                    photos[name] = {"error": e.code}
+                    continue
+                finally:
+                    del data
+                decode_s += time.perf_counter() - t
+                t = time.perf_counter()
                 dets = await run_in_threadpool(detector.predict, photo.bgr)
+                inference_s += time.perf_counter() - t
                 photos[name] = score_photo(
                     dets, detector.class_names, threshold, photo.width, photo.height
                 )
                 photos[name]["_bytes"] = photo.source_bytes
+                scored += 1
                 del photo
-            inference_ms = round((time.perf_counter() - t_inf) * 1000)
+            decode_ms = round(decode_s * 1000)
+            inference_ms = round(inference_s * 1000)
+            if scored == 0:
+                raise PhotoError(422, "undecodable_image", "no sent photo could be decoded")
         except (FormError, PhotoError) as e:
             log(
                 "analyze_rejected",
@@ -172,9 +192,11 @@ def create_app(detector_factory: Callable[[], Detector] = _default_detector) -> 
             )
             return _error(500, "internal_error", "inference failed", request_id)
 
-        source_bytes = {n: (p.pop("_bytes") if p else None) for n, p in photos.items()}
+        source_bytes = {
+            n: (p.pop("_bytes") if p and "_bytes" in p else None) for n, p in photos.items()
+        }
         total_ms = round((time.perf_counter() - t0) * 1000)
-        flagged = any_flagged(list(photos.values()))
+        flagged = any_flagged([p for p in photos.values() if p and "score" in p])
         response = {
             "request_id": request_id,
             "service_version": config.SERVICE_VERSION,
@@ -192,6 +214,9 @@ def create_app(detector_factory: Callable[[], Detector] = _default_detector) -> 
                 fields[f"{name}_sent"] = False
                 continue
             fields[f"{name}_sent"] = True
+            if "score" not in p:
+                fields[f"{name}_error"] = p["error"]
+                continue
             fields[f"{name}_bytes"] = source_bytes[name]
             fields[f"{name}_w"] = p["width"]
             fields[f"{name}_h"] = p["height"]
